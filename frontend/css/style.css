@@ -1,0 +1,29 @@
+body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #f4f7f6;
+      color: #1e293b;
+    }
+    @keyframes pulse-amber {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+      }
+      50% {
+        box-shadow: 0 0 0 10px rgba(245, 158, 11, 0);
+      }
+    }
+    .animate-pickup {
+      animation: pulse-amber 2s infinite;
+    }
+    @keyframes slide-up {
+      from {
+        transform: translateY(20px);
+        opacity: 0;
+      }
+      to {
+        transform: translateY(0);
+        opacity: 1;
+      }
+    }
+    .toast-enter {
+      animation: slide-up 0.3s ease-out forwards;
+    }
