@@ -36,6 +36,30 @@ def test_queue_order_and_reservation_first_user_must_start(client):
         assert db.get(Queue, first["queue_id"]).status == "completed"
 
 
+def test_queue_cancellation_requires_the_token_for_that_exact_queue(client):
+    first = client.post("/api/queues", json={"machine_id": "washer1", "bed_no": "401-1"}).json()
+    second = client.post("/api/queues", json={"machine_id": "washer1", "bed_no": "402-1"}).json()
+
+    missing_token = client.delete(f"/api/queues/{first['queue_id']}")
+    another_queue_token = client.delete(
+        f"/api/queues/{first['queue_id']}",
+        headers={"X-Operation-Token": second["operation_token"]},
+    )
+    assert missing_token.status_code == 403
+    assert another_queue_token.status_code == 403
+
+    active = client.get("/api/machines/washer1/queues").json()
+    assert [row["queue_id"] for row in active] == [first["queue_id"], second["queue_id"]]
+
+    owner_cancel = client.delete(
+        f"/api/queues/{first['queue_id']}",
+        headers={"X-Operation-Token": first["operation_token"]},
+    )
+    assert owner_cancel.status_code == 200
+    active = client.get("/api/machines/washer1/queues").json()
+    assert [row["queue_id"] for row in active] == [second["queue_id"]]
+
+
 def test_release_requires_operation_token_and_writes_pickup_history(client):
     result = client.post("/api/machines/washer1/start", json={"bed_no": "301-1", "duration_minutes": 30}).json()
     with SessionLocal() as db:

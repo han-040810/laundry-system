@@ -141,7 +141,7 @@ GitHub 用來保存原始碼並執行 Actions 自動測試；它不會因為上�
 | `GET` | `/api/machines/events?after=0` | 輪詢指定事件編號之後的通知 |
 | `GET` | `/docs` | FastAPI 互動式 API 文件 |
 
-開始使用/排隊成功時，回應會包含 `operation_token`。前端把它存入該瀏覽器的 `localStorage`，每次受保護操作用 `X-Operation-Token` 傳回。資料庫只保存 SHA-256 憑證雜湊。
+開始使用/排隊成功時，回應會包含 `operation_token`。前端把它存入建立該操作的瀏覽器分頁 `sessionStorage`，每次受保護操作用 `X-Operation-Token` 傳回；後端會確認憑證屬於該筆操作，資料庫只保存 SHA-256 憑證雜湊。關閉分頁後需重新建立排隊操作才能取得新的憑證。本機端憑證不是校園身份驗證，若要確認操作者真實學籍仍需接校方 SSO。
 
 ## 資料庫設計
 

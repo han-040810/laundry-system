@@ -10,7 +10,7 @@ let polling = false;
 
 function machineTokenKey(id) { return `laundry-machine-token:${id}`; }
 function queueTokenKey(id) { return `laundry-queue-token:${id}`; }
-function machineToken(id) { return localStorage.getItem(machineTokenKey(id)); }
+function machineToken(id) { return sessionStorage.getItem(machineTokenKey(id)); }
 function isValidBedNumber(bed) { return BED_NUMBER_PATTERN.test(bed); }
 
 function playNotificationSound() {
@@ -93,7 +93,7 @@ function renderMachines() {
       body = `<div class="my-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-center"><p class="text-xs font-semibold text-amber-800">請床號 <span class="text-base font-bold underline">${machine.current_bed}</span> 前往拿衣服！</p><p class="text-[11px] text-amber-700 mt-1">已等待取衣：${formatTime(pickupElapsed)}</p>${owned ? `<button onclick="releaseMachine('${machine.machine_id}')" class="mt-3.5 w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition">✓ 已取衣 / 釋出機器</button>` : '<p class="mt-3 text-xs text-slate-500">請由登記此機器的瀏覽器確認取衣</p>'}</div>`;
     }
     const queueHtml = queue.length ? `<div class="flex flex-wrap gap-1.5 mt-2">${queue.map((item, index) => {
-      const token = localStorage.getItem(queueTokenKey(item.queue_id));
+      const token = sessionStorage.getItem(queueTokenKey(item.queue_id));
       return `<span class="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200 font-medium"><span class="text-[10px] font-bold text-teal-600">#${index + 1}</span>${item.bed_no}${token ? `<button onclick="cancelQueue('${item.queue_id}')" title="取消排隊" class="text-slate-400 hover:text-rose-500 ml-0.5">&times;</button>` : ''}</span>`;
     }).join('')}</div>` : '<p class="text-xs text-slate-400 mt-1.5">目前無人排隊</p>';
     const card = document.createElement('div');
@@ -131,7 +131,7 @@ async function handleStartMachine(event) {
   if (!isValidBedNumber(bed)) { errorEl.textContent = '床號格式錯誤，請輸入三位數-一位數，例如 123-1。'; errorEl.classList.remove('hidden'); return; }
   try {
     const result = await api.start(id, bed, minutes);
-    localStorage.setItem(machineTokenKey(id), result.operation_token);
+    sessionStorage.setItem(machineTokenKey(id), result.operation_token);
     document.getElementById('input-bed').value = '';
     const machine = machines.find(m => m.machine_id === id);
     showToast(`已開始使用 ${machine?.machine_name || id}`, `床號 ${bed} 已登記使用 ${minutes} 分鐘，剩餘時間由伺服器計算。`, 'info');
@@ -140,7 +140,7 @@ async function handleStartMachine(event) {
 }
 
 async function releaseMachine(id) {
-  try { await api.release(id, machineToken(id)); localStorage.removeItem(machineTokenKey(id)); showToast('機器已釋出', '已確認取衣，後端會依排隊順序保留機器。', 'info'); await loadMachines(); }
+  try { await api.release(id, machineToken(id)); sessionStorage.removeItem(machineTokenKey(id)); showToast('機器已釋出', '已確認取衣，後端會依排隊順序保留機器。', 'info'); await loadMachines(); }
   catch (error) { showToast('無法釋出機器', error.message, 'info'); }
 }
 
@@ -168,13 +168,18 @@ async function submitQueue(event) {
   if (!isValidBedNumber(bed)) { alert('床號格式錯誤，請重新輸入三位數-一位數，例如 123-1。'); return; }
   try {
     const result = await api.joinQueue(id, bed);
-    localStorage.setItem(queueTokenKey(result.queue_id), result.operation_token);
+    sessionStorage.setItem(queueTokenKey(result.queue_id), result.operation_token);
     closeQueueModal(); showToast(`已加入排隊`, `床號 ${bed} 目前排在第 ${result.position} 順位。`, 'queue'); await loadMachines();
   } catch (error) { alert(error.message); }
 }
 
 async function cancelQueue(id) {
-  try { await api.cancelQueue(id, localStorage.getItem(queueTokenKey(id))); localStorage.removeItem(queueTokenKey(id)); await loadMachines(); }
+  const token = sessionStorage.getItem(queueTokenKey(id));
+  if (!token) {
+    showToast('無法取消排隊', '只有建立這筆排隊的瀏覽器分頁可以取消。', 'info');
+    return;
+  }
+  try { await api.cancelQueue(id, token); sessionStorage.removeItem(queueTokenKey(id)); await loadMachines(); }
   catch (error) { showToast('無法取消排隊', error.message, 'info'); }
 }
 
