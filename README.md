@@ -33,7 +33,7 @@ PostgreSQL
   machines、queues、usage_records、operation_events
 ```
 
-前端不自行決定誰能使用機器。所有開始、排隊、取消與釋出規則由後端判斷；資料庫保存狀態與結束時間。不同裝置開啟同一個 FastAPI 網址後，輪詢機器狀態和事件，通常 3 秒內會同步。
+前端不自行決定誰能使用機器。所有開始、排隊、取消與釋出規則由後端判斷；資料庫保存狀態與結束時間。不同裝置開啟同一個 FastAPI 網址後，輪詢機器狀態和事件，以約 3 秒的間隔查詢；實際更新時間受網路與伺服器負載影響。
 
 ## 功能
 
@@ -165,15 +165,16 @@ GitHub 用來保存原始碼並執行 Actions 自動測試；它不會因為上�
 上傳專案後，前往 GitHub repository 的 **Actions** 分頁查看工作流程。綠色勾號代表該次 API 整合測試通過；紅色叉號可點入查看失敗步驟與日誌。也可在本機啟動 PostgreSQL 後執行：
 
 ```powershell
-$env:DATABASE_URL = 'postgresql+psycopg://laundry:change-me@127.0.0.1:5432/laundry_db'
-pytest -q
+docker compose exec db createdb -U laundry laundry_test
+$env:TEST_DATABASE_URL = 'postgresql+psycopg://laundry:change-me@127.0.0.1:5432/laundry_test'
+pytest -q -s
 ```
 
 ## 常見問題
 
 - **`connection refused` / 無法連線資料庫**：確認 `docker compose ps` 顯示 PostgreSQL 已健康，並確認 `DATABASE_URL` 的連線埠、資料庫名稱及密碼。
 - **手機看不到網頁**：確認手機和主機在同一網路、Uvicorn 使用 `--host 0.0.0.0`、防火牆放行 8000。
-- **清除瀏覽器資料後不能取衣或取消排隊**：操作憑證僅在登記它的瀏覽器保存，清除 `localStorage` 後沒有登入帳號可供復原；請在課程展示前保留原瀏覽器資料。
+- **清除瀏覽器資料後不能取衣或取消排隊**：操作憑證僅在登記它的瀏覽器保存，關閉分頁或清除該分頁的 `sessionStorage` 後可能無法復原；請在課程展示前保留原瀏覽器資料。
 - **頁面缺少樣式**：原始介面使用 Tailwind CDN，瀏覽器需要網路才能載入 Tailwind CSS。
 - **Actions 失敗**：先查看該 run 的 PostgreSQL health check、套件安裝和 pytest 錯誤訊息。Actions 的測試資料庫是短暫服務，不會接觸你的正式資料庫。
 
@@ -231,3 +232,52 @@ pytest -q
 ```
 
 以上為格式示例；時間與狀態會隨操作改變，實際結果請以啟動中的 API 為準。測試紀錄可在 GitHub 的 **Actions** 頁面檢視。
+
+## 併發測試與資料庫保護
+
+`tests/test_concurrency.py` 使用八個執行緒，以同步屏障一起送出同一台機器的開始請求，重複三輪。每個請求使用獨立的資料庫工作階段。測試預期每輪一筆 HTTP 201、七筆 HTTP 409，並檢查資料庫僅有一筆使用紀錄及一筆開始事件。實際結果請查看 pytest 或 Actions 日誌。
+
+測試會清除測試資料表中的資料。請使用專用 PostgreSQL 資料庫，名稱須以 `_test` 結尾。未設定 `TEST_DATABASE_URL` 時測試會停止。上方測試指令中的 `createdb` 僅需在首次建立測試庫時執行。不要將正式資料庫改名後當作測試庫使用。GitHub Actions 會建立獨立的暫時測試庫。
+
+## ER 圖與正規化
+
+```mermaid
+erDiagram
+    machines ||--o{ queues : has
+    machines ||--o{ usage_records : has
+    machines ||--o{ operation_events : has
+    machines {
+        string machine_id PK
+        string machine_name
+        string status
+    }
+    queues {
+        int queue_id PK
+        string machine_id FK
+        string bed_no
+        datetime queue_time
+    }
+    usage_records {
+        int usage_id PK
+        string machine_id FK
+        string bed_no
+        datetime start_time
+    }
+    operation_events {
+        int event_id PK
+        string machine_id FK
+        string event_type
+        datetime created_at
+    }
+```
+
+圖中僅列主要欄位，完整欄位請參考 `backend/models.py` 與 `database/schema.sql`。機器與排隊、使用紀錄、事件之間皆為一對多。每個欄位保存單一值，符合第一正規化的基本設計。各表以單欄主鍵識別紀錄，避免部分相依。機器名稱與類型集中於 machines，各紀錄透過 machine_id 參照機器，減少非鍵欄位間的重複與傳遞相依。床號是操作時輸入的識別文字，系統未建立學生身分資料表。
+
+## 技術參考資料
+
+- PostgreSQL Global Development Group. (n.d.). PostgreSQL 16 documentation: Explicit locking. https://www.postgresql.org/docs/16/explicit-locking.html
+- PostgreSQL Global Development Group. (n.d.). PostgreSQL 16 documentation: Constraints. https://www.postgresql.org/docs/16/ddl-constraints.html
+- SQLAlchemy. (n.d.). SELECT and related constructs. https://docs.sqlalchemy.org/en/20/core/selectable.html
+- FastAPI. (n.d.). Testing. https://fastapi.tiangolo.com/tutorial/testing/
+
+列鎖的行為與測試方法可參考上述文件。系統實際正確性仍須由本專案測試結果驗證。
