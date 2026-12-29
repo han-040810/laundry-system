@@ -1,4 +1,17 @@
+import os
+
 import pytest
+from sqlalchemy.engine import make_url
+
+# These fixtures delete rows. Require an explicitly named, dedicated PostgreSQL database.
+test_url = os.environ.get("TEST_DATABASE_URL")
+if not test_url:
+    raise pytest.UsageError("Set TEST_DATABASE_URL to a dedicated PostgreSQL database ending in _test.")
+url = make_url(test_url)
+if url.get_backend_name() != "postgresql" or not (url.database or "").endswith("_test"):
+    raise pytest.UsageError("TEST_DATABASE_URL must point to a PostgreSQL database ending in _test.")
+os.environ["DATABASE_URL"] = test_url
+
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
